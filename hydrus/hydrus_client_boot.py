@@ -60,6 +60,7 @@ try:
     argparser.add_argument( '--temp_dir', help = 'override the program\'s temporary directory' )
     argparser.add_argument( '--db_journal_mode', default = 'WAL', choices = [ 'WAL', 'TRUNCATE', 'PERSIST', 'MEMORY' ], help = 'change db journal mode (default=WAL)' )
     argparser.add_argument( '--db_cache_size', type = int, help = 'override SQLite cache_size per db file, in MB (default=256)' )
+    argparser.add_argument( '--db_mmap_size', type = int, help = 'set SQLite mmap_size per db file, in MB (default=256, set 0 to disable)' )
     argparser.add_argument( '--db_transaction_commit_period', type = int, help = 'override how often (in seconds) database changes are saved to disk (default=30,min=10)' )
     argparser.add_argument( '--db_synchronous_override', type = int, choices = range(4), help = 'override SQLite Synchronous PRAGMA (default=2)' )
     argparser.add_argument( '--no_db_temp_files', action='store_true', help = 'run db temp operations entirely in memory' )
@@ -122,6 +123,15 @@ try:
             
         
     
+    if result.db_mmap_size is not None:
+
+        HG.db_mmap_size = max( 0, result.db_mmap_size )
+
+    else:
+
+        HG.db_mmap_size = 256
+
+
     HG.no_db_temp_files = result.no_db_temp_files
     
     if result.no_qt_multimedia:

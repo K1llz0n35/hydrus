@@ -525,16 +525,26 @@ class HydrusDB( HydrusDBBase.DBBase ):
         
     
     def _CloseDBConnection( self ):
-        
+
         HydrusDBBase.TemporaryIntegerTableNameCache.instance().Clear()
-        
+
         if self._db is not None:
-            
+
             if self._cursor_transaction_wrapper.InTransaction():
-                
+
                 self._cursor_transaction_wrapper.Commit()
-                
-            
+
+
+            # Run a final PRAGMA optimize before disconnecting so SQLite can update any stale query-planner statistics.
+            try:
+
+                self._cursor_transaction_wrapper.Optimize()
+
+            except Exception:
+
+                pass
+
+
             self._CloseCursor()
             
             self._db.close()
@@ -789,9 +799,14 @@ class HydrusDB( HydrusDBBase.DBBase ):
             
             # MB -> KB
             cache_size = HG.db_cache_size * 1024
-            
+
             self._Execute( 'PRAGMA {}.cache_size = -{};'.format( db_name, cache_size ) )
-            
+
+            # MB -> bytes; mmap_size=0 disables memory-mapped I/O (SQLite default)
+            mmap_size_bytes = HG.db_mmap_size * 1024 * 1024
+
+            self._Execute( 'PRAGMA {}.mmap_size = {};'.format( db_name, mmap_size_bytes ) )
+
             self._Execute( 'PRAGMA {}.journal_mode = {};'.format( db_name, HG.db_journal_mode ) )
             
             if HG.db_journal_mode in ( 'PERSIST', 'WAL' ):

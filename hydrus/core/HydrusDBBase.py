@@ -665,6 +665,7 @@ class DBBase( object ):
 JOURNAL_SIZE_LIMIT = 128 * 1024 * 1024
 JOURNAL_ZERO_PERIOD = 900
 MEM_REFRESH_PERIOD = 600
+OPTIMIZE_PERIOD = 21600  # run PRAGMA optimize every 6 hours to keep query-planner statistics fresh
 WAL_PASSIVE_CHECKPOINT_PERIOD = 300
 WAL_TRUNCATE_CHECKPOINT_PERIOD = 900
 
@@ -685,6 +686,7 @@ class DBCursorTransactionWrapper( DBBase ):
         self._committing_as_soon_as_possible = False
         
         self._last_mem_refresh_time = HydrusTime.GetNow()
+        self._last_optimize_time = HydrusTime.GetNow()
         self._last_wal_passive_checkpoint_time = HydrusTime.GetNow()
         self._last_wal_truncate_checkpoint_time = HydrusTime.GetNow()
         self._last_journal_zero_time = HydrusTime.GetNow()
@@ -775,14 +777,23 @@ class DBCursorTransactionWrapper( DBBase ):
                 
             
             if HG.db_journal_mode == 'PERSIST' and HydrusTime.TimeHasPassed( self._last_journal_zero_time + JOURNAL_ZERO_PERIOD ):
-                
+
                 self._ZeroJournal()
-                
+
                 self._last_journal_zero_time = HydrusTime.GetNow()
-                
-            
+
+
+            if HydrusTime.TimeHasPassed( self._last_optimize_time + OPTIMIZE_PERIOD ):
+
+                # PRAGMA optimize updates query-planner statistics for any tables whose statistics are stale.
+                # Using mask=0xFFFE skips the "run ANALYZE on entire DB" step and only does selective updates.
+                self._Execute( 'PRAGMA optimize = 0xFFFE;' )
+
+                self._last_optimize_time = HydrusTime.GetNow()
+
+
         else:
-            
+
             HydrusData.Print( 'Received a call to commit, but was not in a transaction!' )
             
         
@@ -879,11 +890,19 @@ class DBCursorTransactionWrapper( DBBase ):
             
         
     
+    def Optimize( self ):
+
+        # Run unconditional PRAGMA optimize (e.g. at shutdown). mask 0xFFFF includes all optimizations.
+        self._Execute( 'PRAGMA optimize;' )
+
+        self._last_optimize_time = HydrusTime.GetNow()
+
+
     def TimeToCommit( self ):
-        
+
         p1 = self._committing_as_soon_as_possible
         p2 = self._transaction_contains_writes and HydrusTime.TimeHasPassed( self._transaction_start_time + self._transaction_commit_period )
-        
+
         return self._in_transaction and ( p1 or p2 )
-        
-    
+
+

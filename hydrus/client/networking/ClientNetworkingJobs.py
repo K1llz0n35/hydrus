@@ -564,7 +564,7 @@ class NetworkJob( object ):
         
         total_bytes_read_in_this_response = 0
         
-        for chunk in response.iter_content( chunk_size = 65536 ):
+        for chunk in response.iter_content( chunk_size = 262144 ):
             
             if self._IsCancelled():
                 
@@ -917,11 +917,16 @@ class NetworkJob( object ):
         
     
     def _WaitOnConnectionError( self, status_text: str ):
-        
+
         connection_error_wait_time = CG.client_controller.new_options.GetInteger( 'connection_error_wait_time' )
-        
-        self._connection_error_wake_time = HydrusTime.GetNow() + ( ( self._current_connection_attempt_number - 1 ) * connection_error_wait_time )
-        
+
+        # Exponential backoff with a cap: wait = base * 2^(attempt-1), capped at 5 minutes.
+        # This avoids hammering a temporarily unreachable host while still retrying promptly on the first failure.
+        exponent = max( 0, self._current_connection_attempt_number - 1 )
+        wait_seconds = min( connection_error_wait_time * ( 2 ** exponent ), 300 )
+
+        self._connection_error_wake_time = HydrusTime.GetNow() + wait_seconds
+
         while not HydrusTime.TimeHasPassed( self._connection_error_wake_time ) and not self._IsCancelled():
             
             with self._lock:
